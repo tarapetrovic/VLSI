@@ -179,6 +179,7 @@ module cpu #(
         .out(ind_x_out)
     );
 
+    //alu
     reg [2:0] alu_oc;
     reg [DATA_WIDTH - 1:0] alu_a;
     reg [DATA_WIDTH - 1:0] alu_b;
@@ -467,7 +468,7 @@ module cpu #(
             DECODE_STATE_IR_EXTRA_IN_Y: begin
                 ir_in = {mdr_out, ir_out[15:0]};
                 ir_ld = 1'b1;
-                if(ir_out[OPERATION_CODE_OFFSET_END:OPERATION_CODE_OFFSET_START] == IN_OP_CODE
+                if(ir_out[OPERATION_CODE_OFFSET_END:OPERATION_CODE_OFFSET_START] == IN_OP_CODE //greska??
                 || (ir_out[OPERATION_CODE_OFFSET_END:OPERATION_CODE_OFFSET_START] == STOP_OP_CODE
                     && ir_out[THIRD_OPERAND_OFFSET_END:THIRD_OPERAND_OFFSET_START] == 3'b000)) 
                     state_reg_next = EXECUTE_STATE_1;
