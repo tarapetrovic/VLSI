@@ -337,7 +337,18 @@ module cpu #(
             
                 // prefetch opcode.
                 case (mdr_out[OPERATION_CODE_OFFSET_END:OPERATION_CODE_OFFSET_START])
-                    MOV_OP_CODE,
+                    MOV_OP_CODE: begin
+                        // check first operand addressing mode.
+                        if(mdr_out[FIRST_OPERAND_OFFSET_END:FIRST_OPERAND_OFFSET_START] == 4'b0000) 
+                            state_reg_next = FETCH_STATE_MAR_IN;
+                        else begin
+                                // check first operand addressing mode.
+                            if(mdr_out[FIRST_OPPERAND_ADDRESSING_OFFSET] == INDIRECT_ADDRESING) 
+                                state_reg_next = DECODE_STATE_MAR_IN_X_INDIRECT;
+                            else 
+                                state_reg_next = DECODE_STATE_MAR_IN_Y;
+                        end
+                    end
                     ADD_OP_CODE,
                     SUB_OP_CODE,
                     MUL_OP_CODE: begin
@@ -363,6 +374,7 @@ module cpu #(
                     STOP_OP_CODE: begin
                         state_reg_next = DECODE_STATE_MAR_IN_X;
                     end
+                    
                 endcase;
             end
             DECODE_STATE_MAR_IN_X: begin
