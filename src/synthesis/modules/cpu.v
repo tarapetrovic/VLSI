@@ -194,6 +194,8 @@ module cpu #(
         .f(alu_f)
     );
 
+    reg [DATA_WIDTH - 1:0] secondWord;
+
     // ------------------------------------------------------
     localparam DIRECT_ADDRESING = 1'b0;
     localparam INDIRECT_ADDRESING = 1'b1;
@@ -221,6 +223,7 @@ module cpu #(
     localparam IN_OP_CODE  = 4'b0111;
     localparam OUT_OP_CODE = 4'b1000;
     localparam STOP_OP_CODE = 4'b1111;
+    localparam ADD2_OP_CODE = 4'b0101; //modifikacija
     // ------------------------------------------------------
     // ALU op codes
     localparam ADD_ALU_OP_CODE = 3'b000;
@@ -276,7 +279,16 @@ module cpu #(
     localparam EXECUTE_STATE_2 = 27;
     localparam EXECUTE_STATE_3 = 28;
 
-    reg [4:0] state_reg, state_reg_next;
+
+    //modifikacija
+    localparam FETCH_STATE_SECOND_WORD_MAR_IN = 29;
+    localparam FETCH_STATE_SECOND_WORD_MEM_READ = 30;
+    localparam FETCH_STATE_SECOND_WORD_MDR_IN = 31;
+    localparam FETCH_STATE_SECOND_WORD_IR_IN = 32;
+
+
+
+    reg [5:0] state_reg, state_reg_next;
 
     // ------------------------------------------------------
     always @(posedge clk or negedge rst_n) begin
@@ -374,7 +386,17 @@ module cpu #(
                     STOP_OP_CODE: begin
                         state_reg_next = DECODE_STATE_MAR_IN_X;
                     end
-                    
+                    ADD2_OP_CODE: begin
+                        if (mdr_out[SECOND_OPERAND_OFFSET_END:SECOND_OPERAND_OFFSET_START] != 4'b0000)
+                            state_reg_next = FETCH_STATE_MAR_IN;
+                        else
+                        // check first operand addressing mode.
+                        if(mdr_out[FIRST_OPPERAND_ADDRESSING_OFFSET] == INDIRECT_ADDRESING) 
+                            state_reg_next = DECODE_STATE_MAR_IN_X_INDIRECT;
+                        else 
+                            state_reg_next = DECODE_STATE_MAR_IN_Z;
+                    end
+
                 endcase;
             end
             DECODE_STATE_MAR_IN_X: begin
@@ -400,10 +422,11 @@ module cpu #(
                     ADD_OP_CODE,
                     SUB_OP_CODE,
                     MUL_OP_CODE,
-                    IN_OP_CODE: begin
+                    IN_OP_CODE,
+                    ADD2_OP_CODE: begin
                         mar_in = {{3{1'b0}}, ir_out[FIRST_OPERAND_OFFSET_END:FIRST_OPERAND_OFFSET_START]};
                     end
-                    default: begin
+                    default: begin // for out and stop
                         mar_in = mdr_out[ADDR_WIDTH-1:0];
                     end
                 endcase;
@@ -441,6 +464,9 @@ module cpu #(
                     IN_OP_CODE,
                     OUT_OP_CODE: begin
                         state_reg_next = EXECUTE_STATE_1;
+                    end
+                    ADD2_OP_CODE: begin
+                        state_reg_next = DECODE_STATE_MAR_IN_Z;
                     end
                 endcase;
             end
@@ -523,8 +549,30 @@ module cpu #(
             DECODE_STATE_A_IN_Z: begin
                 a_in = mdr_out;
                 a_ld = 1'b1;
+                if (ir_out[OPERATION_CODE_OFFSET_END:OPERATION_CODE_OFFSET_START] == ADD2_OP_CODE) begin
+                    state_reg_next = FETCH_STATE_SECOND_WORD_MAR_IN;
+                end
+                else state_reg_next = EXECUTE_STATE_1;
+            end
+            FETCH_STATE_SECOND_WORD_MAR_IN: begin
+                mar_in = pc;
+                mar_ld = 1'b1;
+                state_reg_next = FETCH_STATE_SECOND_WORD_MEM_READ;
+            end
+            FETCH_STATE_SECOND_WORD_MEM_READ: begin
+                pc_inc = 1'b1;
+                we_reg_next = 1'b0;
+                state_reg_next = FETCH_STATE_SECOND_WORD_MDR_IN;
+            end
+            FETCH_STATE_SECOND_WORD_MDR_IN: begin
+                mdr_ld = 1'b1;
+                state_reg_next = FETCH_STATE_SECOND_WORD_IR_IN;
+            end
+            FETCH_STATE_SECOND_WORD_IR_IN: begin
+                secondWord = mdr_out;
                 state_reg_next = EXECUTE_STATE_1;
             end
+
             EXECUTE_STATE_1: begin
                 case (ir_out[OPERATION_CODE_OFFSET_END:OPERATION_CODE_OFFSET_START])
                     MOV_OP_CODE: begin
@@ -617,6 +665,22 @@ module cpu #(
                         end 
                         state_reg_next = EXECUTE_STATE_2;
                     end
+                    ADD2_OP_CODE: begin
+                        //X <= Z + 2.rec
+                        alu_oc = ADD_ALU_OP_CODE; // ADD
+                        alu_a = a_out; // Z
+                        alu_b = secondWord; // 2. rec
+                        mdr_in = alu_f;
+                        mdr_ld = 1'b1;
+
+                        if(ir_out[FIRST_OPPERAND_ADDRESSING_OFFSET] == DIRECT_ADDRESING) 
+                            mar_in = {{(ADDR_WIDTH - 3){1'b0}}, ir_out[FIRST_OPERAND_OFFSET_END:FIRST_OPERAND_OFFSET_START]};
+                        else 
+                            mar_in = ind_x_out[(ADDR_WIDTH-1):0];
+                        mar_ld = 1'b1;
+                        state_reg_next = EXECUTE_STATE_2;
+
+                    end
                 endcase;
             end
             EXECUTE_STATE_2: begin
@@ -625,7 +689,8 @@ module cpu #(
                     ADD_OP_CODE,
                     SUB_OP_CODE,
                     MUL_OP_CODE,
-                    IN_OP_CODE: begin
+                    IN_OP_CODE,
+                    ADD2_OP_CODE: begin
                         // write to memory
                         we_reg_next = 1'b1;
                         state_reg_next = FETCH_STATE_MAR_IN;    
